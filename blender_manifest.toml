@@ -1,0 +1,22 @@
+schema_version = "1.0.0"
+
+id = "face_corner_painter"
+version = "1.0.0"
+name = "Face Corner Painter"
+tagline = "Paint, blend, and manage vertex color palettes directly in Edit Mode"
+maintainer = "Vinsensius Andre Wijaya <andrematomer@yahoo.co.id>"
+type = "add-on"
+
+website = "https://github.com/Andrematomer/face-corner-painter"
+
+tags = ["Modeling", "Paint"]
+
+blender_version_min = "4.2.0"
+
+license = [
+    "SPDX:GPL-3.0-or-later",
+]
+
+copyright = [
+    "2026 Vinsensius Andre Wijaya",
+]
