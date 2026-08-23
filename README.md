@@ -54,7 +54,7 @@ The 5 buttons above the palette grid are greyed out. The reason is Blender's bui
 3. Click the dropdown in the top-right corner of the Preferences window and choose **Install from Disk**.
 4. Select the `.zip` file.
 
-Or install directly from [extensions.blender.org](https://extensions.blender.org/) once published there.
+Or install directly from [extensions.blender.org](https://extensions.blender.org/add-ons/face-corner-painter) once published there.
 
 ---
 
