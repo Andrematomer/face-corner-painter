@@ -16,7 +16,7 @@ class PaletteStateTracker:
 class SampleCycleTracker:
     """Tracks Sample Color's cycle-through-distinct-colors state, kept
     separately per target ('FIND' / 'REPLACE'). Resets to the first distinct
-    color whenever the active face changes."""
+    color whenever the selection or active element changes."""
     state = {}
 
 
@@ -277,9 +277,12 @@ class FACE_CORNER_PAINT_OT_setup_material(bpy.types.Operator):
 class FACE_CORNER_PAINT_OT_sample_color(bpy.types.Operator):
     bl_idname = "face_corner_paint.sample_color"
     bl_label = "Sample Color"
-    bl_description = ("Sample a corner's color. Uses the exact corner if Edge Select has two "
-                       "adjacent edges selected; otherwise cycles through the distinct colors "
-                       "on the active face")
+    bl_description = (
+        "Sample a corner's color based on current selection mode:\n"
+        "• Vertex: Cycles distinct corner colors around the selected vertex\n"
+        "• Edge: Samples exact corner from 2 adjacent edges on a face\n"
+        "• Face: Cycles distinct colors across the active face"
+    )
     bl_options = {'REGISTER', 'UNDO'}
 
     target: bpy.props.StringProperty(description="Target variable to copy into: FIND or REPLACE")
@@ -292,62 +295,141 @@ class FACE_CORNER_PAINT_OT_sample_color(bpy.types.Operator):
         obj = context.active_object
         if obj and obj.type == 'MESH':
             mesh = obj.data
-            bm = bmesh.from_edit_mesh(mesh) if context.mode == 'EDIT_MESH' else bmesh.new()
-            if context.mode != 'EDIT_MESH':
+            in_edit = (context.mode == 'EDIT_MESH')
+            bm = bmesh.from_edit_mesh(mesh) if in_edit else bmesh.new()
+            if not in_edit:
                 bm.from_mesh(mesh)
 
             target_name = settings.active_attribute_name if settings.active_attribute_name else "Color"
             color_layer = get_color_layer(bm, mesh, target_name)
 
-            if color_layer:
-                active_face = bm.faces.active
-                if not active_face:
-                    for f in bm.faces:
-                        if f.select:
-                            active_face = f
-                            break
-                if active_face and active_face.loops:
-                    edge_loop = None
-                    if context.mode == 'EDIT_MESH' and context.tool_settings.mesh_select_mode[1]:
-                        for loop in active_face.loops:
-                            if loop.edge.select and loop.link_loop_prev.edge.select:
-                                edge_loop = loop
-                                break
+            if not color_layer:
+                self.report({'WARNING'}, f"Color Attribute layer '{target_name}' not found.")
+                if not in_edit:
+                    bm.free()
+                return {'CANCELLED'}
 
-                    if edge_loop:
-                        color = tuple(edge_loop[color_layer][:3])
-                        cycle_info = " (exact corner via edge selection)"
+            distinct = []
+            cycle_key = None
+            is_exact_edge = False
+
+            if in_edit:
+                select_mode = context.tool_settings.mesh_select_mode
+                select_vertices = select_mode[0]
+                select_edges = select_mode[1]
+
+                if select_vertices:
+                    sel_verts = [v for v in bm.verts if v.select]
+                    if not sel_verts:
+                        self.report({'WARNING'}, "No selected vertex found to sample.")
+                        return {'CANCELLED'}
+
+                    # If multiple vertices are selected, prioritize active vert in history if selected
+                    active_vert = None
+                    if (hasattr(bm, "select_history") and
+                            isinstance(bm.select_history.active, bmesh.types.BMVert) and
+                            bm.select_history.active.select):
+                        active_vert = bm.select_history.active
+                    elif len(sel_verts) == 1:
+                        active_vert = sel_verts[0]
+
+                    target_verts = [active_vert] if active_vert else sel_verts
+                    target_loops = [loop for v in target_verts for loop in v.link_loops]
+
+                    for loop in target_loops:
+                        c = tuple(loop[color_layer][:3])
+                        if not any(colors_match(c, existing) for existing in distinct):
+                            distinct.append(c)
+
+                    if not distinct:
+                        self.report({'WARNING'}, "No face corners found attached to selected vertex.")
+                        return {'CANCELLED'}
+
+                    cycle_key = ("VERT", tuple(sorted(v.index for v in target_verts)))
+
+                elif select_edges:
+                    # Find loop(s) where both adjacent edges on the face are selected
+                    matching_loops = [
+                        loop for f in bm.faces for loop in f.loops
+                        if loop.edge.select and loop.link_loop_prev.edge.select
+                    ]
+
+                    if matching_loops:
+                        is_exact_edge = True
+                        for loop in matching_loops:
+                            c = tuple(loop[color_layer][:3])
+                            if not any(colors_match(c, existing) for existing in distinct):
+                                distinct.append(c)
+                        cycle_key = ("EDGE_CORNER", tuple(sorted(e.index for e in bm.edges if e.select)))
                     else:
-                        distinct = []
+                        # Fallback: check if edges are selected and cycle their attached loops
+                        sel_edges = [e for e in bm.edges if e.select]
+                        if not sel_edges:
+                            self.report({'WARNING'}, "No selected edge found to sample.")
+                            return {'CANCELLED'}
+                        edge_loops = [loop for e in sel_edges for loop in e.link_loops]
+                        for loop in edge_loops:
+                            c = tuple(loop[color_layer][:3])
+                            if not any(colors_match(c, existing) for existing in distinct):
+                                distinct.append(c)
+                        if not distinct:
+                            self.report({'WARNING'}, "Please select 2 adjacent edges on a face to sample a corner.")
+                            return {'CANCELLED'}
+                        cycle_key = ("EDGE_LOOP", tuple(sorted(e.index for e in sel_edges)))
+
+                else:  # Face selection mode
+                    active_face = bm.faces.active if (bm.faces.active and bm.faces.active.select) else None
+                    if not active_face:
+                        for f in bm.faces:
+                            if f.select:
+                                active_face = f
+                                break
+                    if active_face and active_face.loops:
                         for loop in active_face.loops:
                             c = tuple(loop[color_layer][:3])
                             if not any(colors_match(c, existing) for existing in distinct):
                                 distinct.append(c)
+                        cycle_key = ("FACE", active_face.index)
+                    else:
+                        self.report({'WARNING'}, "No selected face found to sample.")
+                        return {'CANCELLED'}
 
-                        cycle = SampleCycleTracker.state.setdefault(
-                            self.target, {"face_index": -1, "cycle_index": -1}
-                        )
-                        if cycle["face_index"] != active_face.index:
-                            cycle["face_index"] = active_face.index
-                            cycle["cycle_index"] = 0
-                        else:
-                            cycle["cycle_index"] = (cycle["cycle_index"] + 1) % len(distinct)
-
-                        color = distinct[cycle["cycle_index"]]
-                        cycle_info = f" ({cycle['cycle_index'] + 1}/{len(distinct)} distinct)"
-                else:
-                    self.report({'WARNING'}, "No selected face found to sample.")
-                    if context.mode != 'EDIT_MESH':
-                        bm.free()
-                    return {'CANCELLED'}
             else:
-                self.report({'WARNING'}, f"Color Attribute layer '{target_name}' not found.")
-                if context.mode != 'EDIT_MESH':
+                # Object Mode fallback
+                active_face = bm.faces.active or (bm.faces[0] if len(bm.faces) > 0 else None)
+                if active_face and active_face.loops:
+                    for loop in active_face.loops:
+                        c = tuple(loop[color_layer][:3])
+                        if not any(colors_match(c, existing) for existing in distinct):
+                            distinct.append(c)
+                    cycle_key = ("FACE_OBJ", active_face.index)
+                else:
+                    self.report({'WARNING'}, "No mesh geometry found to sample.")
                     bm.free()
+                    return {'CANCELLED'}
+
+            if not in_edit:
+                bm.free()
+
+            if not distinct:
+                self.report({'WARNING'}, "No colors found to sample.")
                 return {'CANCELLED'}
 
-            if context.mode != 'EDIT_MESH':
-                bm.free()
+            # Cycle management per target
+            cycle = SampleCycleTracker.state.setdefault(
+                self.target, {"key": None, "cycle_index": -1}
+            )
+            if cycle.get("key") != cycle_key:
+                cycle["key"] = cycle_key
+                cycle["cycle_index"] = 0
+            else:
+                cycle["cycle_index"] = (cycle["cycle_index"] + 1) % len(distinct)
+
+            color = distinct[cycle["cycle_index"]]
+            if len(distinct) == 1 and is_exact_edge:
+                cycle_info = " (exact corner via edge selection)"
+            else:
+                cycle_info = f" ({cycle['cycle_index'] + 1}/{len(distinct)} distinct)"
 
         if self.target == "FIND":
             settings.find_color = (color[0], color[1], color[2], 1.0)
@@ -1069,8 +1151,9 @@ class FACE_CORNER_PAINT_OT_show_help(bpy.types.Operator):
                 "• Click 'Generate Gradient' to smoothly interpolate colors row-by-row.",
             ]),
             ("Sample Color", 'EYEDROPPER', [
-                "• 2 adjacent edges selected: Samples that exact corner's color.",
-                "• Otherwise: Cycles distinct colors on the active face.",
+                "• Vertex: Cycles distinct corner colors meeting at selected vertex.",
+                "• Edge: Select 2 adjacent edges to sample that exact corner.",
+                "• Face: Cycles distinct colors across the active face.",
             ]),
             ("Palette Swatch Buttons", 'INFO', [
                 "• Use Add / Delete / ◄ / ► below the grid to manage your palette.",
@@ -1101,7 +1184,7 @@ class FaceCornerPainterSettings(bpy.types.PropertyGroup):
     )
     paint_color: bpy.props.FloatVectorProperty(
         name="Primary Color",
-        subtype='COLOR',
+        subtype='COLOR_GAMMA',
         size=4,
         default=(0.5, 0.5, 0.5, 1.0),
         min=0.0, max=1.0,
@@ -1111,7 +1194,7 @@ class FaceCornerPainterSettings(bpy.types.PropertyGroup):
     )
     secondary_color: bpy.props.FloatVectorProperty(
         name="Secondary Color",
-        subtype='COLOR',
+        subtype='COLOR_GAMMA',
         size=4,
         default=(1.0, 1.0, 1.0, 1.0),
         min=0.0, max=1.0,
@@ -1120,7 +1203,7 @@ class FaceCornerPainterSettings(bpy.types.PropertyGroup):
     )
     find_color: bpy.props.FloatVectorProperty(
         name="Find Color",
-        subtype='COLOR',
+        subtype='COLOR_GAMMA',
         size=4,
         default=(0.0, 0.0, 0.0, 1.0),
         min=0.0, max=1.0,
@@ -1128,7 +1211,7 @@ class FaceCornerPainterSettings(bpy.types.PropertyGroup):
     )
     replace_color: bpy.props.FloatVectorProperty(
         name="Replace Color",
-        subtype='COLOR',
+        subtype='COLOR_GAMMA',
         size=4,
         default=(1.0, 1.0, 1.0, 1.0),
         min=0.0, max=1.0,

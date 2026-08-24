@@ -32,7 +32,7 @@ Select two boundary edge rails on either side of a quad-strip region and click *
 ### Find & Replace
 Scans every corner in the active Color Attribute layer individually so it works correctly even on faces with multiple colors. Each color field has its own sampler, and a swap button flips Find and Replace:
 - With two adjacent edges selected, the sampler grabs that exact corner's color.
-- Otherwise it cycles through only the distinct colors present on the active face, one click at a time.
+- Otherwise it cycles through only the distinct colors present on the active face or vertex, one click at a time.
 
 ### Utilities
 - **Create Paint Material**: Automatically builds a simple node material so your Color Attribute is visible in the viewport.
