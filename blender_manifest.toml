@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "face_corner_painter"
-version = "1.0.0"
+version = "1.1.0"
 name = "Face Corner Painter"
-tagline = "Paint, blend, and manage vertex color palettes directly in Edit Mode"
+tagline = "Paint face corners directly inside Mesh Edit Mode"
 maintainer = "Vinsensius Andre Wijaya <andrematomer@yahoo.co.id>"
 type = "add-on"
 
