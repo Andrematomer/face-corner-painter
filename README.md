@@ -1,8 +1,8 @@
 # Face Corner Painter
 
-![Face Corner Painter panel](images/main-image.png)
+![Face Corner Painter panel](images/demonstration.gif)
 
-**Face Corner Painter** is a Blender 4.2+ add-on for painting face corners directly inside **Mesh Edit Mode** and **Object Mode**. The image above shows 3D models colored entirely using face corner attributes without any external texture files.
+**Face Corner Painter** is a Blender 4.2+ add-on for painting face corners directly inside **Mesh Edit Mode** and **Object Mode** eliminating the tediousness of constant back-and-forth mode-switching between Mesh Edit Mode and Vertex Paint Mode.
 
 ---
 
@@ -39,7 +39,10 @@ Add subtle or stylized color variations across your mesh. Clicking **Randomize**
 - **RGB Jitter**: Apply direct RGB channel variations.
 - **Seed**: Cycle through distinct random variations deterministically.
 
-![Randomize Domains](images/randomize.png)
+<p align="center">
+  <img src="images/randomize.png" height="280" />
+  <img src="images/demonstration2.gif" height="280" />
+</p>
 
 ---
 
